@@ -23,6 +23,7 @@ import { computeWidthMetrics } from "@/lib/widthMetrics";
 import { DEFAULT_SETTINGS, buildHash, describeSpiral, parseHash, pointsToCsv, settingsToOptions } from "@/lib/spiralLab";
 
 const ANALYZE_TIMEOUT_MS = 150_000;
+const URL_WRITE_DELAY_MS = 300;
 
 function download(filename, text, type) {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -52,10 +53,21 @@ export default function SpiralLabPage() {
     if (fromLink.settings) setSettings(fromLink.settings);
     linkRead.current = true;
   }, []);
+  // Written once the settings stop changing, not on every slider step: Safari
+  // (every iPad browser) throws a SecurityError after 100 replaceState calls in
+  // 10 seconds, and dragging a slider makes far more than that, which crashed
+  // the page. A failed write only leaves the link out of date, so it is ignored.
   useEffect(() => {
-    if (!linkRead.current) return;
-    const hash = buildHash({ view, settings });
-    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${hash}`);
+    if (!linkRead.current) return undefined;
+    const id = setTimeout(() => {
+      try {
+        const hash = buildHash({ view, settings });
+        window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${hash}`);
+      } catch {
+        // Keep the old link rather than lose the page.
+      }
+    }, URL_WRITE_DELAY_MS);
+    return () => clearTimeout(id);
   }, [view, settings]);
 
   const simple = view === "simple";
