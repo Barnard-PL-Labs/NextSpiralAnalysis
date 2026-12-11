@@ -1,4 +1,5 @@
 import { sum } from "d3";
+import { hasRealTremor } from "@/lib/tremor";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 
@@ -101,7 +102,8 @@ const TremorPolarPlot = ({ result }) => {
     processTremorData(result);
 
   // Check if any axes are detected
-  const hasAxes = axes.length > 0;
+  // An axis with an amplitude of 0 (e.g. 0°, 0 mm, 5 Hz) is not a tremor.
+  const hasAxes = axes.length > 0 && hasRealTremor(result);
 
   // Calculate marker sizes based on amplitude (scaling for visibility)
 
@@ -421,7 +423,7 @@ const TremorPolarPlot = ({ result }) => {
             width: "100%",
           }}
         >
-          No tremor
+          No Tremor
         </div>
       )}
     </div>
