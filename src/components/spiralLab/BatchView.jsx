@@ -10,6 +10,7 @@ import styles from "@/styles/SpiralLab.module.css";
 import { Section, Slider } from "@/components/spiralLab/Controls";
 import SpiralThumb from "@/components/spiralLab/SpiralThumb";
 import RunProgress from "@/components/spiralLab/RunProgress";
+import Link from "next/link";
 import BatchResults from "@/components/spiralLab/BatchResults";
 import { supabase } from "@/lib/supabaseClient";
 import { generateSpiral } from "@/lib/syntheticSpiral";
@@ -378,6 +379,9 @@ export default function BatchView({ batch, currentSettings, onOpen }) {
                 >
                   Show results
                 </button>
+                <Link href={`/spiral-lab/batch/${r.id}`} target="_blank" className={styles.button}>
+                  Open results page
+                </Link>
               </div>
             ))}
             <div className={styles.actions} style={{ marginTop: 6 }}>
@@ -514,6 +518,11 @@ export default function BatchView({ batch, currentSettings, onOpen }) {
           summary={summary}
           actions={
             <>
+              {source === "api" && active?.batchId && (
+                <Link href={`/spiral-lab/batch/${active.batchId}`} target="_blank" className={styles.button}>
+                  Open results page
+                </Link>
+              )}
               <button type="button" className={styles.button} disabled={!finished} onClick={() => download("spiral-batch.csv", batchToCsv(jobs), "text/csv")}>
                 Download CSV
               </button>

@@ -8,6 +8,7 @@ import {
   TREMOR_LEVELS,
   applyTremorLevel,
   detailedChanges,
+  effectiveDuration,
   fitLimits,
   matchesPreset,
   presetSettings,
@@ -60,7 +61,11 @@ export default function SimpleControls({ settings, setSettings, onOpenDetailed }
           limit={limits.spacingBoth}
           hint="The width of each ring."
         />
-        <Slider label="Drawing time" value={s.duration} onChange={set("duration")} min={2} max={20} step={0.5} unit="s" hint="How long the whole spiral takes to draw." />
+        <Slider
+          label="Drawing time"
+          value={+effectiveDuration(s).toFixed(2)}
+          // Setting the time directly stops it following the starting speed.
+          onChange={(value) => setSettings((prev) => ({ ...prev, duration: value, timingBy: "duration" }))} min={2} max={20} step={0.5} unit="s" hint="How long the whole spiral takes to draw." />
       </Section>
 
       <Section title="Tremor">

@@ -25,7 +25,7 @@ const PTChart = ({ data }) => {
             name="Time (ms)"
             type="number"
             domain={[0, 'auto']}
-            tickFormatter={(tick) => `${tick.toFixed(2)}`}
+            tickFormatter={(tick) => `${Math.round(tick)}`}
                             label={{
                   value: "Time (ms)",
                   position: "insideBottom",

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styles from "@/styles/SpiralLab.module.css";
 import { Section } from "@/components/spiralLab/Controls";
 import { fmt } from "@/components/spiralLab/AnalysisCard";
+import Link from "next/link";
 import BatchResults from "@/components/spiralLab/BatchResults";
 import PointsThumb from "@/components/spiralLab/PointsThumb";
 import RunProgress from "@/components/spiralLab/RunProgress";
@@ -507,9 +508,16 @@ export default function UploadView() {
           title="Results by group"
           groupLabel="Group"
           actions={
-            <button type="button" className={styles.button} disabled={!rows.length} onClick={() => download("spiral-uploads.csv", uploadsCsv(prepared, rowsByRef), "text/csv")}>
-              Download CSV
-            </button>
+            <>
+              {active?.batchId && (
+                <Link href={`/spiral-lab/batch/${active.batchId}`} target="_blank" className={styles.button}>
+                  Open results page
+                </Link>
+              )}
+              <button type="button" className={styles.button} disabled={!rows.length} onClick={() => download("spiral-uploads.csv", uploadsCsv(prepared, rowsByRef), "text/csv")}>
+                Download CSV
+              </button>
+            </>
           }
         />
       </div>

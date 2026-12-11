@@ -15,6 +15,9 @@ import { FaDownload, FaComment, FaHandPaper } from "react-icons/fa";
 import { useRouter, useSearchParams, useParams } from "next/navigation";
 import { PressureVsX } from "@/components/PressureVsX";
 import LineGraph from "@/components/LineGraph";
+import { formatDateTime } from "@/lib/dateTime";
+import { hasRealTremor } from "@/lib/tremor";
+import { avg, coerceResult, formatNum, pickCOV, pickSecondOSM, pickTightness, pickTremorHz } from "@/lib/resultMetrics";
 
 const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
 
@@ -46,55 +49,6 @@ function AnimatedEllipsis() {
   return <span>{".".repeat(dots)}</span>;
 }
 
-const isNoAxis = (v) => typeof v === "string" && /^no axis$/i.test(v.trim());
-const isInf = (v) => typeof v === "string" && /^inf(?:inity)?$/i.test(v.trim());
-const coerceValue = (v) => {
-  if (v === null || v === undefined) return null;
-  if (typeof v === "number") return Number.isFinite(v) ? v : (Number.isNaN(v) ? null : Infinity);
-  if (typeof v === "string") {
-    const s = v.trim();
-    if (!s) return null;
-    if (isNoAxis(s)) return null;
-    if (isInf(s)) return Infinity;
-    const n = Number(s);
-    return Number.isNaN(n) ? null : n;
-  }
-  return null;
-};
-const coerceResult = (obj) => {
-  if (!obj || typeof obj !== "object") return null;
-  const out = {};
-  for (const [k, v] of Object.entries(obj)) out[k] = coerceValue(v);
-  return out;
-};
-const avg = (arr) => {
-  const vals = arr.filter((n) => n !== null && Number.isFinite(n));
-  return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
-};
-const formatNum = (n, d = 2) => {
-  if (n === null || n === undefined) return "N/A";
-  if (n === Infinity) return "∞";
-  const a = Math.abs(n);
-  if ((a >= 0.001 && a < 1e6) || n === 0) return n.toFixed(d);
-  return n.toExponential(2);
-};
-const pickTremorHz = (r) => {
-  if (!r) return null;
-  if (r["Speed Freq"] !== null) return r["Speed Freq"];
-  if (r["X Freq"] !== null && r["Y Freq"] !== null) return (r["X Freq"] + r["Y Freq"]) / 2;
-  if (r["Ang Sp Freq"] !== null) return r["Ang Sp Freq"];
-  return null;
-};
-const pickTightness = (r) => {
-  if (!r) return null;
-  if (r["Tightness"] !== null && r["Tightness"] !== undefined) return r["Tightness"];
-  return null;
-};
-const pickSecondOSM = (r) => {
-  if (!r) return null;
-  if (r["2nd order sm"] !== null && r["2nd order sm"] !== undefined) return r["2nd order sm"] - 3;
-  return null;
-};
 
 /* ── Tremor polar helpers ── */
 function arrowheadTrace(R, thetaDeg, len, halfWidth, color) {
@@ -147,7 +101,8 @@ function TremorAxesSplit({ drawings, typedResults }) {
   const R = { angles: [], powers: [] };
   drawings.forEach((d, i) => {
     const r = typedResults[i];
-    if (!r) return;
+    // Drawings whose tremor amplitude is 0 have no tremor axis to show.
+    if (!r || !hasRealTremor(r)) return;
     const dir1 = r.traxis_dir1 ?? r["traxis_dir1"] ?? null;
     const pw1 = r.traxis_pw1 ?? r["traxis_pw1"] ?? null;
     if (d?.hand_side === "L") { L.angles.push(Number.isFinite(dir1) ? dir1 : null); L.powers.push(Number.isFinite(pw1) ? pw1 : 0.6); }
@@ -178,7 +133,7 @@ function TremorAxesSplit({ drawings, typedResults }) {
           <div style={{ textAlign: "center", fontSize: 12.5, color: "#000", paddingTop: 6 }}>{caption}</div>
         </div>
       ) : (
-        <div style={{ width: "100%", height: 320, display: "flex", alignItems: "center", justifyContent: "center", color: "#000", textAlign: "center", fontFamily: "'IBM Plex Mono', monospace", fontSize: 16, fontWeight: 700 }}>No tremor</div>
+        <div style={{ width: "100%", height: 320, display: "flex", alignItems: "center", justifyContent: "center", color: "#000", textAlign: "center", fontFamily: "'IBM Plex Mono', monospace", fontSize: 16, fontWeight: 700 }}>No Tremor</div>
       )}
     </div>
   );
@@ -211,7 +166,8 @@ function SummaryPanel({ drawings, typedResults, perStatusCounts }) {
       count: idxs.length,
       completed: arr.length,
       avgDOS: avg(arr.map((r) => r.DOS ?? null)),
-      avgTremor: avg(arr.map((r) => pickTremorHz(r))),
+      // Drawings with no tremor (amplitude 0) have no tremor frequency to average.
+      avgTremor: avg(arr.map((r) => (hasRealTremor(r) ? pickTremorHz(r) : null))),
       avgTightness: avg(arr.map((r) => pickTightness(r))),
       avgSecondOSm: avg(arr.map((r) => pickSecondOSM(r))),
     };
@@ -298,7 +254,7 @@ function SummaryPanel({ drawings, typedResults, perStatusCounts }) {
             <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, letterSpacing: "0.14em", color: "#C7D6E6" }}>SESSION RESULT</span>
             <span style={{ width: 1, height: 10, background: "rgba(255,255,255,0.08)" }} />
             <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "#C7D6E6" }}>
-              {drawings[0]?.created_at ? new Date(drawings[0].created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—"}
+              {drawings[0]?.created_at ? formatDateTime(drawings[0].created_at) : "—"}
             </span>
             <span style={{ marginLeft: "auto", fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "#9EF2D6", background: "rgba(27,146,127,0.16)", border: "1px solid rgba(158,242,214,0.34)", borderRadius: 20, padding: "4px 12px", boxShadow: "0 0 18px rgba(27,146,127,0.24), inset 0 0 10px rgba(158,242,214,0.08)", textShadow: "0 0 10px rgba(158,242,214,0.45)" }}>
               {perStatusCounts.completed} / {drawings.length} processed
@@ -555,6 +511,11 @@ export default function UnifiedResultPage() {
           {/* Page title */}
           <div style={{ marginBottom: 28 }}>
             <h1 style={{ ...manrope, fontWeight: 800, fontSize: 26, letterSpacing: "-0.02em", color: C.ink, margin: "0 0 5px" }}>Analysis Results</h1>
+            {drawings[0]?.created_at && (
+              <p style={{ fontSize: 13.5, color: C.ink, margin: "0 0 4px" }}>
+                Test taken <strong style={{ fontWeight: 600 }}>{formatDateTime(drawings[0].created_at)}</strong>
+              </p>
+            )}
             {getDOSScore() && (
               <p style={{ fontSize: 13.5, color: C.muted, margin: "0 0 18px" }}>
                 Average DOS Score: <strong style={{ color: C.accent, fontWeight: 600 }}>{getDOSScore()}</strong>
@@ -594,13 +555,6 @@ export default function UnifiedResultPage() {
               {(analysisHistory || liveAnalysisState.sessionActive) && drawings.length > 0 && (() => {
                 const curRaw = analysisHistory?.individual_results?.[selectedDrawingIndex];
                 const curTyped = typedResultsByIndex[selectedDrawingIndex];
-                const pickCOV = (r) => {
-                  if (!r) return null;
-                  for (const k of ["COV of width", "COV Width", "COV of Width", "Coeff Var Width", "cov_width"]) {
-                    if (r[k] !== null && r[k] !== undefined) return r[k];
-                  }
-                  return null;
-                };
                 const isReady = curRaw && !curRaw.status && !curRaw.error;
                 const PendingValue = () => (
                   <span style={{ fontSize: 18 }}>Analyzing<AnimatedEllipsis /></span>
@@ -629,8 +583,14 @@ export default function UnifiedResultPage() {
                             );
                           })}
                         </div>
-                        {isReady && curTyped?.["Sampling frequency"] != null && (
+                        {drawings[selectedDrawingIndex]?.created_at && (
                           <div style={{ marginLeft: "auto", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 1 }}>
+                            <span style={{ ...mono, fontSize: 11, letterSpacing: "0.08em", color: "#000", textTransform: "uppercase" }}>Drawn</span>
+                            <span style={{ ...manrope, fontSize: 14, fontWeight: 600, color: "#000" }}>{formatDateTime(drawings[selectedDrawingIndex].created_at)}</span>
+                          </div>
+                        )}
+                        {isReady && curTyped?.["Sampling frequency"] != null && (
+                          <div style={{ marginLeft: drawings[selectedDrawingIndex]?.created_at ? 24 : "auto", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 1 }}>
                             <span style={{ ...mono, fontSize: 11, letterSpacing: "0.08em", color: "#000", textTransform: "uppercase" }}>Sampling Rate</span>
                             <span style={{ ...manrope, fontSize: 14, fontWeight: 600, color: "#000" }}>
                               {formatNum(curTyped["Sampling frequency"], 1)} Hz
@@ -660,10 +620,10 @@ export default function UnifiedResultPage() {
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 12 }}>
                       {[
                         { label: "ORIGINAL SPIRAL", content: <LineGraph data={drawData} devicePpi={drawPpi} /> },
-                        { label: "SPEED VS. TIME", content: <SpeedTimeChart speedData={speedData} /> },
-                        { label: "3D SPIRAL VIEW", content: <SpiralPlot data={drawData} /> },
+                        { label: "SPEED VS TIME", content: <SpeedTimeChart speedData={speedData} /> },
+                        { label: "3D SPIRAL VIEW", content: <SpiralPlot data={drawData} devicePpi={drawPpi} /> },
                         { label: "PRESSURE VS TIME", content: <PTChart data={drawData} /> },
-                        { label: "PRESSURE VS X", content: <PressureVsX data={drawData} bins={60} minPerBin={12} samplePoints={500} splitByQuadrant={false} /> },
+                        { label: "PRESSURE VS X", content: <PressureVsX data={drawData} devicePpi={drawPpi} bins={60} minPerBin={12} samplePoints={500} splitByQuadrant={false} /> },
                         { label: "Tremor frequency, amplitude, and axis direction", content: loadingResult ? <p style={{ color: C.muted, fontSize: 13 }}>Loading tremor data...</p> : <TremorPolarPlot result={result} /> },
                       ].map(({ label, content }) => (
                         <div key={label} style={{ background: "rgba(255,255,255,0.95)", border: "1px solid rgba(199,210,254,0.5)", borderRadius: 14, boxShadow: "0 2px 12px rgba(99,102,241,0.06), 0 1px 3px rgba(0,0,0,0.03)", padding: "16px 16px 14px", display: "flex", flexDirection: "column", minHeight: 360 }}>

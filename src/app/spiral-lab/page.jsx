@@ -14,6 +14,8 @@ import BatchView from "@/components/spiralLab/BatchView";
 import UploadView from "@/components/spiralLab/UploadView";
 import { useBatchList } from "@/components/spiralLab/useBatchList";
 import DetailedControls from "@/components/spiralLab/DetailedControls";
+import LabGraphs from "@/components/spiralLab/LabGraphs";
+import ReviewView from "@/components/spiralLab/ReviewView";
 import RunsCard, { runsToCsv } from "@/components/spiralLab/RunsCard";
 import SimpleControls from "@/components/spiralLab/SimpleControls";
 import SpiralPlayer from "@/components/spiralLab/SpiralPlayer";
@@ -47,11 +49,23 @@ export default function SpiralLabPage() {
   const linkRead = useRef(false);
 
   // View and settings live in the URL fragment, so a link reproduces both.
+  // Read again when only the fragment changes (a link to another tab opened
+  // while the lab is already open, or Back/Forward): the page does not reload.
+  // Our own replaceState below fires neither event, so this cannot loop.
   useEffect(() => {
-    const fromLink = parseHash(window.location.hash);
-    if (fromLink.view) setView(fromLink.view);
-    if (fromLink.settings) setSettings(fromLink.settings);
+    const readLink = () => {
+      const fromLink = parseHash(window.location.hash);
+      if (fromLink.view) setView(fromLink.view);
+      if (fromLink.settings) setSettings(fromLink.settings);
+    };
+    readLink();
     linkRead.current = true;
+    window.addEventListener("hashchange", readLink);
+    window.addEventListener("popstate", readLink);
+    return () => {
+      window.removeEventListener("hashchange", readLink);
+      window.removeEventListener("popstate", readLink);
+    };
   }, []);
   // Written once the settings stop changing, not on every slider step: Safari
   // (every iPad browser) throws a SecurityError after 100 replaceState calls in
@@ -182,7 +196,9 @@ export default function SpiralLabPage() {
           <div>
             <h1 className={styles.title}>Spiral lab</h1>
             <p className={styles.lead}>
-              {view === "upload"
+              {view === "review"
+                ? "Label the DOS scores of stored drawings: should each be lower, is it acceptable, or should it be higher?"
+                : view === "upload"
                 ? "Load drawings from JSON files, look at them, and run them all through the analysis."
                 : view === "batch"
                 ? "Build a batch: pick spiral types, choose how many of each, and run them all through the analysis to compare the types."
@@ -205,6 +221,9 @@ export default function SpiralLabPage() {
               <button type="button" aria-pressed={view === "upload"} onClick={() => setView("upload")}>
                 Upload
               </button>
+              <button type="button" aria-pressed={view === "review"} onClick={() => setView("review")}>
+                Review
+              </button>
             </div>
             <button type="button" className={styles.button} onClick={copyLink}>
               {copied ? "Link copied" : "Copy link"}
@@ -213,14 +232,16 @@ export default function SpiralLabPage() {
         </div>
       </header>
 
-      {view === "upload" ? (
+      {view === "review" ? (
+        <ReviewView />
+      ) : view === "upload" ? (
         <UploadView />
       ) : view === "batch" ? (
         <BatchView
           batch={batch}
           currentSettings={settings}
           onOpen={(s) => {
-            setSettings(s);
+            setSettings({ ...DEFAULT_SETTINGS, ...s }); // batches saved before a setting existed lack it
             setView("simple");
             window.scrollTo({ top: 0, behavior: "smooth" });
           }}
@@ -238,7 +259,7 @@ export default function SpiralLabPage() {
             {!error && <p className={styles.summary}>{describeSpiral(settings)}</p>}
             {truth && !truth.fitsCanvas && (
               <p className={styles.warning}>
-                This spiral reaches {fmt(truth.reachCm, 1)} cm from the centre, past the 5 cm edge of the 10 cm test canvas
+                This spiral reaches {fmt(truth.reachCm, 1)} cm from the center, past the 5 cm edge of the 10 cm test canvas
                 (shaded red). A real drawing on the test page could not go there, but you can still watch and analyze it. The red
                 marks on the sliders show the largest values that fit.
               </p>
@@ -299,6 +320,8 @@ export default function SpiralLabPage() {
           </section>
 
           <AnalysisCard analysis={analysis} now={now} stale={stale} simple={simple} onOpenDetailed={openDetailed} />
+
+          <LabGraphs spiral={spiral} />
 
           {!simple && (
             <RunsCard runs={runs} onLoad={setSettings} onDownload={() => download("spiral-lab-runs.csv", runsToCsv(runs), "text/csv")} />

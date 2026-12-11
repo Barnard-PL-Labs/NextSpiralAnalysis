@@ -1,6 +1,9 @@
 // GET /api/batch/[id]/results              -- JSON, paged (?offset=0&limit=500)
 // GET /api/batch/[id]/results?format=csv   -- every row as one CSV
-// Results hold only scalar metrics unless ?full=1 (JSON only).
+// GET /api/batch/[id]/results?item=123     -- one row with its full result and,
+//                                             for uploaded drawings, the points
+// Results hold only scalar metrics unless ?full=1 (JSON only). Each row has
+// a serial (its item id), shown in Spiral lab as L-<serial>.
 import { NextResponse } from "next/server";
 import { authorize, isBatchId, jsonError } from "@/lib/batch/http";
 import { csvStream, scalarMetrics } from "@/lib/batch/results";
@@ -31,6 +34,21 @@ export async function GET(req, { params }) {
   if (!batch) return jsonError(404, "No such batch");
 
   const search = req.nextUrl.searchParams;
+
+  const itemId = search.get("item");
+  if (itemId != null) {
+    if (!/^\d{1,15}$/.test(itemId)) return jsonError(400, "item must be a number");
+    const { data: row, error: rowError } = await supabase
+      .from("analysis_batch_items")
+      .select(`${COLUMNS}, draw_data`)
+      .eq("batch_id", id)
+      .eq("id", Number(itemId))
+      .maybeSingle();
+    if (rowError) return jsonError(500, "Could not read the batch item");
+    if (!row) return jsonError(404, "No such item in this batch");
+    const { id: serial, ...rest } = row;
+    return NextResponse.json({ batch, item: { serial, ...rest } });
+  }
 
   if (search.get("format") === "csv") {
     const items = [];
@@ -67,7 +85,8 @@ export async function GET(req, { params }) {
     .range(offset, offset + limit - 1);
   if (error) return jsonError(500, "Could not read batch results");
 
-  const items = data.map(({ id: _rowId, result, ...rest }) => ({
+  const items = data.map(({ id: serial, result, ...rest }) => ({
+    serial,
     ...rest,
     result: full ? result : result && scalarMetrics(result),
   }));

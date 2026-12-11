@@ -46,6 +46,22 @@ function ranks(arr) {
   return r;
 }
 
+// Drawings store each point twice. Drop a point that repeats the one before
+// it, so one moment of the drawing is one dot.
+function dropRepeats(points) {
+  let kept = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = kept > 0 ? points[kept - 1] : null;
+    if (b && a.t === b.t && a.x === b.x && a.y === b.y && a.p === b.p) continue;
+    points[kept++] = a;
+  }
+  points.length = kept;
+}
+
+// Light at the start of the drawing, dark at the end.
+const TIME_COLORS = [[0, '#84b9f3'], [0.5, '#257de0'], [1, '#0e3d7e']];
+
 /* ---------------- processing ---------------- */
 export function processData(data = []) {
   const cleaned = (Array.isArray(data) ? data : [])
@@ -57,6 +73,7 @@ export function processData(data = []) {
   if (!cleaned.length) return [];
 
   cleaned.sort((a, b) => a.t - b.t);
+  dropRepeats(cleaned);
 
   const xs = cleaned.map(d => d.x).slice().sort((a,b)=>a-b);
   const ys = cleaned.map(d => d.y).slice().sort((a,b)=>a-b);
@@ -124,9 +141,13 @@ export function computeConeStats(binOut) {
   return { coneIndex, centralIQR, edgeIQR, centerX, rangeX };
 }
 
+// iPad Pro / Air: 264 PPI at devicePixelRatio 2, as in LineGraph.
+const DEFAULT_CSS_PPI = 132;
+
 /* ---------------- main component ---------------- */
 export function PressureVsX({
   data = [],
+  devicePpi = DEFAULT_CSS_PPI,
   bins = 60,
   minPerBin = 10,
   samplePoints = 400,
@@ -134,6 +155,13 @@ export function PressureVsX({
 }) {
   const D = processData(data);
   if (!D.length) return null;
+
+  // X in centimeters from the middle of the spiral, as in the Original Spiral
+  // chart, instead of raw screen pixels.
+  const pxToCm = 2.54 / (Number(devicePpi) > 0 ? Number(devicePpi) : DEFAULT_CSS_PPI);
+  const pxXs = D.map((d) => d.x);
+  const midX = (Math.min(...pxXs) + Math.max(...pxXs)) / 2;
+  for (const d of D) d.x = (d.x - midX) * pxToCm;
 
   // Diagnostics (used for the side metrics)
   const pArr = D.map(d => d.p);
@@ -160,14 +188,23 @@ export function PressureVsX({
   const ids = [];
   for (let i = 0; i < D.length; i += step) ids.push(i);
 
+  // Solid dots colored by time, so an overlap no longer looks like more pressure.
+  const t0 = D[0].t;
+  const ms = ids.map(i => D[i].t - t0);
   traces.push({
     x: ids.map(i => D[i].x),
     y: ids.map(i => D[i].p),
-    type: 'scattergl',
+    customdata: ms,
+    type: 'scatter',
     mode: 'markers',
     name: 'Samples',
-    marker: { size: 4, opacity: 0.25 },
-    hovertemplate: 'x: %{x:.2f}<br>p: %{y:.2f}<extra></extra>',
+    marker: {
+      size: 5,
+      color: ms,
+      colorscale: TIME_COLORS,
+      colorbar: { title: { text: 'Time (ms)' }, thickness: 10, len: 0.9 },
+    },
+    hovertemplate: 'X: %{x:.1f} cm<br>Pressure: %{y:.0f}<br>Time: %{customdata:.0f} ms<extra></extra>',
   });
 
   // Optional: quadrant medians (still useful, legend hidden)
@@ -206,10 +243,13 @@ export function PressureVsX({
 
   const layout = {
     margin: { l: 60, r: 20, b: 48, t: 16 },
-    xaxis: { title: 'X', zeroline: false },
-    yaxis: { title: 'Pressure', zeroline: false },
+    xaxis: { title: { text: 'X (cm from center)' }, zeroline: false },
+    yaxis: { title: { text: 'Pressure' }, zeroline: false },
     showlegend: false,                      // remove legends
     hovermode: 'closest',
+    // No drag-to-zoom: a finger on the graph should scroll the page, and the
+    // graph can never get stuck zoomed in.
+    dragmode: false,
     shapes: Number.isFinite(centerX) ? [{
       type: 'line',
       x0: centerX, x1: centerX,

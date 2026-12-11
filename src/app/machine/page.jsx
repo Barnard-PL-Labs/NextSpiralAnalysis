@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import DateTimeStamp from "@/components/DateTimeStamp";
 import Canvas from "@/components/Canvas";
 import styles from "@/styles/Canvas.module.css";
 import MiniSpiralHistory from "@/components/MiniSpiralHistory";
@@ -615,6 +616,10 @@ export default function MachinePage() {
       {!showTutorial && <Header showVideo={false} />}
       <div style={{ minHeight: "100vh", paddingTop: "75px", paddingBottom: "48px", background: "linear-gradient(135deg, #eff6ff 0%, #eef2ff 50%, #faf5ff 100%)" }}>
         <div className={styles.machineContainer}>
+          {/* When the test is being taken, visible on every step and in screenshots. */}
+          <div style={{ display: "flex", justifyContent: "center", margin: "8px 0 4px" }}>
+            <DateTimeStamp />
+          </div>
           {/* Initial selection prompt */}
 {!isConfirmed && (
   <div className={styles.handSelectionContainer}>
