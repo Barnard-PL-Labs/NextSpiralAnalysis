@@ -2,12 +2,14 @@
 // The detailed view: every setting the generator has.
 import styles from "@/styles/SpiralLab.module.css";
 import { Section, Segmented, Slider } from "@/components/spiralLab/Controls";
-import { PRESET_GROUPS, fitLimits, presetSettings } from "@/lib/spiralLab";
+import { PRESET_GROUPS, effectiveDuration, fitLimits, presetSettings, pressureRange } from "@/lib/spiralLab";
+import { REAL_PRESSURE } from "@/lib/syntheticSpiral";
 
 export default function DetailedControls({ settings, setSettings }) {
   const s = settings;
   const set = (key) => (value) => setSettings((prev) => ({ ...prev, [key]: value }));
   const limits = fitLimits(s);
+  const pressure = pressureRange(s);
 
   return (
     <aside className={styles.card} aria-label="Spiral settings">
@@ -51,15 +53,47 @@ export default function DetailedControls({ settings, setSettings }) {
           value={s.direction}
           onChange={set("direction")}
           options={[
-            { value: "ccw", label: "Anticlockwise" },
+            { value: "ccw", label: "Counterclockwise" },
             { value: "cw", label: "Clockwise" },
           ]}
         />
-        <Slider label="Start angle" value={s.startAngle} onChange={set("startAngle")} min={0} max={359} step={1} unit="°" digits={0} hint="0° = pen starts to the right of centre." />
+        <Slider label="Start angle" value={s.startAngle} onChange={set("startAngle")} min={0} max={359} step={1} unit="°" digits={0} hint="0° = pen starts to the right of center." />
       </Section>
 
       <Section title="Timing">
-        <Slider label="Duration" value={s.duration} onChange={set("duration")} min={1} max={30} step={0.5} unit="s" />
+        <Segmented
+          label="Set by"
+          value={s.timingBy}
+          onChange={(value) =>
+            // Carry the current drawing time or speed across, so switching
+            // does not change the spiral.
+            setSettings((prev) => {
+              const duration = +effectiveDuration(prev).toFixed(2);
+              if (value !== "startSpeed") return { ...prev, timingBy: value, duration };
+              // Drawing time is inversely proportional to the starting speed.
+              const atOneCmPerS = effectiveDuration({ ...prev, timingBy: "startSpeed", startSpeed: 1 });
+              return { ...prev, timingBy: value, startSpeed: +(atOneCmPerS / duration).toFixed(1) };
+            })
+          }
+          options={[
+            { value: "duration", label: "Drawing time" },
+            { value: "startSpeed", label: "Starting speed" },
+          ]}
+        />
+        {s.timingBy === "startSpeed" ? (
+          <Slider
+            label="Starting speed"
+            value={s.startSpeed}
+            onChange={set("startSpeed")}
+            min={0.5}
+            max={30}
+            step={0.5}
+            unit="cm/s"
+            hint={`The pen's speed as it starts. Drawing time works out to ${effectiveDuration(s).toFixed(1)} s. Real drawings start at about 4 cm/s.`}
+          />
+        ) : (
+          <Slider label="Drawing time" value={s.duration} onChange={set("duration")} min={1} max={30} step={0.5} unit="s" />
+        )}
         <Segmented
           label="Pen moves at"
           value={s.speedProfile}
@@ -67,7 +101,13 @@ export default function DetailedControls({ settings, setSettings }) {
           options={[
             { value: "constant-speed", label: "Steady speed" },
             { value: "constant-turn-rate", label: "Steady turning" },
+            { value: "faster-outwards", label: "Faster outwards" },
           ]}
+          hint={
+            s.speedProfile === "faster-outwards"
+              ? "Like real drawings: speed grows with the distance from the center (as radius^0.65), so the outer loops are drawn much faster."
+              : null
+          }
         />
         <Slider
           label="Speed at end vs start"
@@ -77,7 +117,7 @@ export default function DetailedControls({ settings, setSettings }) {
           max={3}
           step={0.05}
           unit="×"
-          hint="Below 1 slows down towards the end, above 1 speeds up."
+          hint="Below 1 slows down toward the end, above 1 speeds up."
         />
         <Slider label="Sample rate" value={s.sampleHz} onChange={set("sampleHz")} min={30} max={480} step={1} unit="Hz" digits={0} hint="Points recorded per second." />
         <Slider label="Timing jitter" value={s.timingJitter} onChange={set("timingJitter")} min={0} max={5} step={0.1} unit="ms" />
@@ -113,20 +153,76 @@ export default function DetailedControls({ settings, setSettings }) {
         <Segmented
           label="Pressure"
           value={s.pressureMode}
-          onChange={set("pressureMode")}
+          onChange={(mode) =>
+            setSettings((prev) =>
+              // Like real starts from what the stored real drawings do; the other
+              // modes keep whatever was set.
+              mode === "real" && prev.pressureMode !== "real"
+                ? { ...prev, pressureMode: mode, pressureBase: REAL_PRESSURE.base, pressureRise: REAL_PRESSURE.rise, pressureWobble: REAL_PRESSURE.wobble }
+                : { ...prev, pressureMode: mode }
+            )
+          }
           options={[
-            { value: "varying", label: "Stylus" },
+            { value: "real", label: "Like real" },
+            { value: "varying", label: "Waves" },
             { value: "constant", label: "Flat" },
           ]}
-          hint={s.pressureMode === "constant" ? "A finger, mouse or trackpad records one flat value (usually 500)." : null}
+          hint={
+            s.pressureMode === "constant"
+              ? "A finger, mouse or trackpad records one flat value (usually 500)."
+              : s.pressureMode === "real"
+                ? "Like the stored real drawings: light at first, pressing harder toward the end, with a small irregular wobble."
+                : "A regular up-and-down wave on top of the trend. Not how people press; for testing unusual cases."
+          }
         />
         {s.pressureMode === "constant" ? (
           <Slider label="Pressure" value={s.pressureConstant} onChange={set("pressureConstant")} min={0} max={1000} step={1} digits={0} />
         ) : (
           <>
-            <Slider label="Typical pressure" value={s.pressureBase} onChange={set("pressureBase")} min={1} max={1000} step={1} digits={0} />
-            <Slider label="Pressure swing" value={s.pressureSwing} onChange={set("pressureSwing")} min={0} max={500} step={1} digits={0} />
+            {/* Like real only offers what real drawings do; Waves keeps the full
+                range for testing extremes. */}
+            <Slider
+              label="Typical pressure"
+              value={s.pressureBase}
+              onChange={set("pressureBase")}
+              min={s.pressureMode === "real" ? 50 : 1}
+              max={s.pressureMode === "real" ? 500 : 1000}
+              step={1}
+              digits={0}
+              hint="The average over the whole drawing."
+            />
+            {s.pressureMode === "real" ? (
+              <Slider
+                label="Pressure wobble"
+                value={s.pressureWobble}
+                onChange={set("pressureWobble")}
+                min={0}
+                max={20}
+                step={1}
+                digits={0}
+                unit="%"
+                hint="Typical size of the small, irregular ups and downs, as a share of the typical pressure. Real drawings: about 9%."
+              />
+            ) : (
+              <Slider label="Pressure swing" value={s.pressureSwing} onChange={set("pressureSwing")} min={0} max={500} step={1} digits={0} hint="Height of the regular wave, each way." />
+            )}
+            <Slider
+              label="Pressure at end vs start"
+              value={s.pressureRise}
+              onChange={set("pressureRise")}
+              min={s.pressureMode === "real" ? 1 : 0.25}
+              max={s.pressureMode === "real" ? 4 : 5}
+              step={0.05}
+              unit="×"
+              hint="Above 1 presses harder toward the end. Real drawings end about 2.3× as hard as they start."
+            />
           </>
+        )}
+        {pressure.clipped && (
+          <div className={styles.limitOver}>
+            Pressure would go from {Math.round(pressure.low)} to {Math.round(pressure.high)}, past the 1–1000 a stylus records, so those parts
+            come out flat at the limit. Fine for testing an extreme; no real hand does it.
+          </div>
         )}
       </Section>
 

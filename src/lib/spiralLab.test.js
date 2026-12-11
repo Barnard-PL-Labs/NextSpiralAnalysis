@@ -7,6 +7,8 @@ import {
   decodeSettings,
   describeSpiral,
   detailedChanges,
+  effectiveDuration,
+  pressureRange,
   encodeSettings,
   fitLimits,
   matchesPreset,
@@ -98,10 +100,10 @@ describe("simple view helpers", () => {
   });
 
   it("describes a spiral in one sentence", () => {
-    expect(describeSpiral(DEFAULT_SETTINGS)).toBe("4 loops, 0.8 cm apart, drawn anticlockwise in 8 s, with no tremor.");
+    expect(describeSpiral(DEFAULT_SETTINGS)).toBe("4 loops, 0.8 cm apart, drawn counterclockwise in 8 s, with no tremor.");
     const busy = { ...applyTremorLevel(DEFAULT_SETTINGS, "strong"), spacingEnd: 0.5, endSpeedRatio: 0.5, pressureMode: "constant" };
     expect(describeSpiral(busy)).toBe(
-      "4 loops, 0.8 cm apart at the centre, 0.5 cm at the edge, drawn anticlockwise in 8 s, with a 5 Hz tremor swinging 3 mm each way; slowing to 0.5× speed, flat pressure (no stylus)."
+      "4 loops, 0.8 cm apart at the center, 0.5 cm at the edge, drawn counterclockwise in 8 s, with a 5 Hz tremor swinging 3 mm each way; slowing to 0.5× speed, flat pressure (no stylus)."
     );
   });
 });
@@ -169,5 +171,38 @@ describe("preset catalogue", () => {
 
   it("can link to the batch view", () => {
     expect(parseHash(buildHash({ view: "batch", settings: DEFAULT_SETTINGS })).view).toBe("batch");
+    expect(parseHash(buildHash({ view: "review", settings: DEFAULT_SETTINGS })).view).toBe("review");
+  });
+});
+
+describe("starting speed", () => {
+  it("works the drawing time out from the starting speed", () => {
+    const slow = { ...DEFAULT_SETTINGS, timingBy: "startSpeed", startSpeed: 4 };
+    const fast = { ...slow, startSpeed: 8 };
+    expect(effectiveDuration(fast)).toBeCloseTo(effectiveDuration(slow) / 2, 9);
+    expect(settingsToOptions(fast).durationS).toBe(effectiveDuration(fast));
+    expect(detailedChanges(fast)).toContain("starting speed");
+  });
+
+  it("uses the set drawing time otherwise", () => {
+    const s = { ...DEFAULT_SETTINGS, duration: 6, startSpeed: 20 };
+    expect(effectiveDuration(s)).toBe(6);
+    expect(detailedChanges(s)).not.toContain("starting speed");
+  });
+});
+
+describe("pressure modes", () => {
+  it("round-trips Like real through the settings", () => {
+    const real = { ...DEFAULT_SETTINGS, pressureMode: "real", pressureBase: 165, pressureRise: 2.3, pressureWobble: 9 };
+    expect(settingsToOptions(real).pressure).toEqual({ base: 165, rise: 2.3, wobble: 9 });
+    expect(optionsToSettings(settingsToOptions(real)).pressureMode).toBe("real");
+    expect(describeSpiral(real)).toContain("pressure rising like a real drawing");
+  });
+
+  it("warns when the pressure would be cut off at 1 or 1000", () => {
+    expect(pressureRange({ ...DEFAULT_SETTINGS }).clipped).toBe(false);
+    expect(pressureRange({ ...DEFAULT_SETTINGS, pressureSwing: 500 }).clipped).toBe(true);
+    expect(pressureRange({ ...DEFAULT_SETTINGS, pressureRise: 3, pressureSwing: 400 }).clipped).toBe(true);
+    expect(pressureRange({ ...DEFAULT_SETTINGS, pressureMode: "constant" }).clipped).toBe(false);
   });
 });

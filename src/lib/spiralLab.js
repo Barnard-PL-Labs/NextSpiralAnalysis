@@ -1,7 +1,7 @@
 // Helpers for the spiral lab page (src/app/spiral-lab): the flat settings the
 // controls edit, conversion to generateSpiral() options, shareable links, and
 // the "put in vs measured" comparison.
-import { DEFAULT_SPIRAL, SPIRAL_PRESETS } from "@/lib/syntheticSpiral";
+import { DEFAULT_SPIRAL, REAL_PRESSURE, SPIRAL_PRESETS, durationForStartSpeed } from "@/lib/syntheticSpiral";
 
 export function optionsToSettings(o) {
   return {
@@ -12,6 +12,10 @@ export function optionsToSettings(o) {
     direction: o.direction,
     startAngle: o.startAngleDeg,
     duration: o.durationS,
+    // "duration": the drawing time is set and the speed follows from it.
+    // "startSpeed": the starting speed is set and the drawing time follows.
+    timingBy: "duration",
+    startSpeed: 5,
     speedProfile: o.speedProfile,
     endSpeedRatio: o.endSpeedRatio,
     sampleHz: o.sampleHz,
@@ -22,11 +26,38 @@ export function optionsToSettings(o) {
     tremorAmp: o.tremor?.amplitudeCm ?? 0.1,
     tremorAxis: o.tremor?.axisDeg ?? 45,
     noise: o.noiseCm,
-    pressureMode: o.pressure?.constant != null ? "constant" : "varying",
+    // "real": like a real drawing (rise + small wobble); "varying": regular
+    // waves (the original model, kept for testing odd cases); "constant": flat.
+    pressureMode: o.pressure?.constant != null ? "constant" : o.pressure?.wobble != null ? "real" : "varying",
     pressureBase: o.pressure?.base ?? 450,
     pressureSwing: o.pressure?.swing ?? 120,
+    pressureRise: o.pressure?.rise ?? 1,
+    pressureWobble: o.pressure?.wobble ?? REAL_PRESSURE.wobble,
     pressureConstant: o.pressure?.constant ?? 500,
     seed: o.seed,
+  };
+}
+
+// The drawing time the settings give: set directly, or worked out from the
+// starting speed.
+export function effectiveDuration(s) {
+  if (s.timingBy !== "startSpeed") return s.duration;
+  try {
+    return durationForStartSpeed(shapeOptions(s), s.startSpeed);
+  } catch {
+    return s.duration;
+  }
+}
+
+// What the drawing time depends on when it comes from the starting speed.
+function shapeOptions(s) {
+  return {
+    loops: s.loops,
+    loopSpacingCm: s.spacingStart,
+    loopSpacingEndCm: s.spacingEnd,
+    startRadiusCm: s.startRadius,
+    speedProfile: s.speedProfile,
+    endSpeedRatio: s.endSpeedRatio,
   };
 }
 
@@ -38,7 +69,7 @@ export function settingsToOptions(s) {
     startRadiusCm: s.startRadius,
     direction: s.direction,
     startAngleDeg: s.startAngle,
-    durationS: s.duration,
+    durationS: effectiveDuration(s),
     speedProfile: s.speedProfile,
     endSpeedRatio: s.endSpeedRatio,
     sampleHz: s.sampleHz,
@@ -49,7 +80,10 @@ export function settingsToOptions(s) {
     pressure:
       s.pressureMode === "constant"
         ? { constant: s.pressureConstant }
-        : { base: s.pressureBase, swing: s.pressureSwing },
+        : s.pressureMode === "real"
+          ? { base: s.pressureBase, rise: s.pressureRise, wobble: s.pressureWobble ?? REAL_PRESSURE.wobble }
+          : // rise is left out when flat, so older recipes and links stay the same.
+          { base: s.pressureBase, swing: s.pressureSwing, ...(s.pressureRise !== 1 ? { rise: s.pressureRise } : {}) },
     seed: s.seed,
   };
 }
@@ -88,6 +122,7 @@ export const PRESET_GROUPS = [
       { id: "slow", label: "Slow (16 s)" },
       { id: "slowing-down", label: "Slows to half speed" },
       { id: "constant-turn-rate", label: "Steady turning, not steady speed" },
+      { id: "faster-and-harder", label: "Like a real drawing (faster and harder toward the end)" },
     ],
   },
   {
@@ -232,6 +267,8 @@ const DETAILED_LABELS = {
   direction: "direction",
   startAngle: "start angle",
   speedProfile: "pen movement",
+  timingBy: "starting speed",
+  startSpeed: "starting speed",
   endSpeedRatio: "speed change",
   sampleHz: "sample rate",
   timingJitter: "timing jitter",
@@ -241,6 +278,8 @@ const DETAILED_LABELS = {
   pressureMode: "pressure",
   pressureBase: "pressure",
   pressureSwing: "pressure",
+  pressureRise: "pressure",
+  pressureWobble: "pressure",
   pressureConstant: "pressure",
 };
 
@@ -251,9 +290,14 @@ export function detailedChanges(settings) {
   if (settings.spacingStart !== settings.spacingEnd) names.add("spacing that changes across loops");
   for (const [key, label] of Object.entries(DETAILED_LABELS)) {
     if (key === "pressureConstant" && settings.pressureMode !== "constant") continue;
-    if ((key === "pressureBase" || key === "pressureSwing") && settings.pressureMode === "constant") continue;
+    if ((key === "pressureBase" || key === "pressureSwing" || key === "pressureRise" || key === "pressureWobble") && settings.pressureMode === "constant") continue;
+    if (key === "pressureSwing" && settings.pressureMode === "real") continue;
+    if (key === "pressureWobble" && settings.pressureMode !== "real") continue;
     if (key === "tremorAxis" && !settings.tremorOn) continue;
-    if (settings[key] !== DEFAULT_SETTINGS[key]) names.add(label);
+    if (key === "startSpeed" && settings.timingBy !== "startSpeed") continue;
+    // Settings saved before a key existed (old links, saved batches) lack it:
+    // that means the default.
+    if ((settings[key] ?? DEFAULT_SETTINGS[key]) !== DEFAULT_SETTINGS[key]) names.add(label);
   }
   return [...names];
 }
@@ -265,7 +309,7 @@ export function resetDetailed(settings) {
     loops: settings.loops,
     spacingStart: settings.spacingStart,
     spacingEnd: settings.spacingStart,
-    duration: settings.duration,
+    duration: effectiveDuration(settings),
     tremorOn: settings.tremorOn,
     tremorAmp: settings.tremorAmp,
     tremorFreq: settings.tremorFreq,
@@ -282,8 +326,8 @@ export function describeSpiral(s) {
   const spacing =
     s.spacingStart === s.spacingEnd
       ? `${trim(s.spacingStart)} cm apart`
-      : `${trim(s.spacingStart)} cm apart at the centre, ${trim(s.spacingEnd)} cm at the edge`;
-  const main = `${trim(s.loops)} loops, ${spacing}, drawn ${s.direction === "cw" ? "clockwise" : "anticlockwise"} in ${trim(s.duration, 1)} s`;
+      : `${trim(s.spacingStart)} cm apart at the center, ${trim(s.spacingEnd)} cm at the edge`;
+  const main = `${trim(s.loops)} loops, ${spacing}, drawn ${s.direction === "cw" ? "clockwise" : "counterclockwise"} in ${trim(effectiveDuration(s), 1)} s`;
   const tremor = s.tremorOn
     ? `with a ${trim(s.tremorFreq, 1)} Hz tremor swinging ${trim(s.tremorAmp * 10, 1)} mm each way`
     : "with no tremor";
@@ -291,8 +335,11 @@ export function describeSpiral(s) {
   if (s.endSpeedRatio !== 1) {
     extras.push(s.endSpeedRatio < 1 ? `slowing to ${trim(s.endSpeedRatio)}× speed` : `speeding up to ${trim(s.endSpeedRatio)}× speed`);
   }
+  if (s.speedProfile === "faster-outwards") extras.push("speeding up outwards like a real drawing");
   if (s.noise > 0) extras.push(`${trim(s.noise * 10, 2)} mm hand jitter`);
   if (s.pressureMode === "constant") extras.push("flat pressure (no stylus)");
+  else if (s.pressureMode === "real") extras.push(`pressure rising like a real drawing (${trim(s.pressureRise)}× by the end)`);
+  else if (s.pressureRise !== 1) extras.push(`pressure ending ${trim(s.pressureRise)}× as hard as it starts`);
   if (s.sampleHz !== DEFAULT_SETTINGS.sampleHz) extras.push(`recorded at ${trim(s.sampleHz, 0)} Hz`);
   return `${main}, ${tremor}${extras.length ? `; ${extras.join(", ")}` : ""}.`;
 }
@@ -344,7 +391,7 @@ export function parseHash(hash) {
     if (eq < 0) continue;
     const key = part.slice(0, eq);
     const value = part.slice(eq + 1);
-    if (key === "view" && ["simple", "detailed", "batch", "upload"].includes(value)) out.view = value;
+    if (key === "view" && ["simple", "detailed", "batch", "upload", "review"].includes(value)) out.view = value;
     if (key === "s") out.settings = decodeSettings(value);
   }
   return out;
@@ -352,8 +399,22 @@ export function parseHash(hash) {
 
 export function buildHash({ view, settings }) {
   const parts = [];
-  if (["detailed", "batch", "upload"].includes(view)) parts.push(`view=${view}`);
+  if (["detailed", "batch", "upload", "review"].includes(view)) parts.push(`view=${view}`);
   const encoded = encodeSettings(settings);
   if (encoded !== encodeURIComponent("{}")) parts.push(`s=${encoded}`);
   return parts.length ? `#${parts.join("&")}` : "";
+}
+
+// The lowest and highest pressure the settings ask for before the 1-1000 limit
+// cuts it off (for the real-drawing wobble, about 2.5 times its typical size
+// either way). Past the limit the trace goes flat, which no hand does.
+export function pressureRange(s) {
+  if (s.pressureMode === "constant") return { low: s.pressureConstant, high: s.pressureConstant, clipped: false };
+  const rise = s.pressureRise > 0 ? s.pressureRise : 1;
+  const start = (2 * s.pressureBase) / (1 + rise);
+  const end = start * rise;
+  const extra = s.pressureMode === "real" ? (2.5 * s.pressureBase * (s.pressureWobble ?? REAL_PRESSURE.wobble)) / 100 : s.pressureSwing;
+  const low = Math.min(start, end) - extra;
+  const high = Math.max(start, end) + extra;
+  return { low, high, clipped: low < 1 || high > 1000 };
 }

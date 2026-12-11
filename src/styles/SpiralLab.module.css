@@ -23,6 +23,27 @@
   font-family: var(--font-sans);
 }
 
+/* The lab's colors without its page layout, for lab parts shown on a
+   result-style page (the batch results page). */
+.labVars {
+  --bg: #e8ecf5;
+  --paper: #ffffff;
+  --ink: #1a1e35;
+  --ink-soft: #3a4060;
+  --muted: #6b7390;
+  --line: #cbd3e8;
+  --line-soft: #e2e8f4;
+  --accent: #4b5be0;
+  --accent-soft: #eef0fd;
+  --good: #1f7a4d;
+  --good-bg: #e6f4ec;
+  --warn: #8a5a00;
+  --warn-bg: #fdf3dc;
+  --bad: #a32d2d;
+  --bad-bg: #fcebeb;
+  color: var(--ink);
+}
+
 .header {
   max-width: 1320px;
   margin: 0 auto 20px;
@@ -213,6 +234,39 @@
   height: 100%;
   display: block;
   border-radius: 10px;
+}
+
+.graphGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
+
+.graphCard {
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.graphLabel {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  margin-bottom: 8px;
+}
+
+.graphBox {
+  height: 320px;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .facts {
@@ -717,6 +771,20 @@
   border-top: 1px solid var(--line-soft);
 }
 
+/* The batch's name on its own line, its buttons side by side below it. */
+.sentRow {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.sentRow > :first-child {
+  flex: 1 1 100%;
+}
+
+.sentRow > :not(:first-child) {
+  white-space: nowrap;
+}
+
 .keyCell {
   font-weight: 700;
   font-size: 14px;
@@ -914,4 +982,79 @@
   border-radius: 8px;
   font-size: 12px;
   line-height: 1.5;
+}
+
+/* Batch results page: list on the left, the spiral on the right. On narrower
+   screens the list moves above, and the graphs drop to two, then one, per row
+   (sized by the space the spiral has, not by the whole window). */
+.batchLayout {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.batchLayout > aside {
+  position: sticky;
+  top: 90px;
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+}
+
+@media (max-width: 1100px) {
+  .batchLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .batchLayout > aside {
+    position: static;
+    max-height: none;
+  }
+}
+
+.batchMain {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.batchGraphGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.batchMetrics {
+  display: flex;
+  align-items: stretch;
+  padding: 20px 28px;
+}
+
+.batchMetricDivider {
+  width: 1px;
+  background: #cbd3e8;
+  margin: 0 20px;
+}
+
+@container (max-width: 860px) {
+  .batchGraphGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 560px) {
+  .batchGraphGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .batchMetrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    padding: 18px 20px;
+  }
+
+  .batchMetricDivider {
+    display: none;
+  }
 }
