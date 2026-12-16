@@ -66,6 +66,20 @@ export async function POST(req) {
 
         const externalApiData = JSON.parse(responseText);
 
+        // The backend answers 200 with the bare string "error" when its analysis
+        // fails on a drawing. That fails the same way every time, so answer 422
+        // (the page does not retry below 500) with words a person can act on.
+        if (typeof externalApiData === "string" && externalApiData.trim().toLowerCase() === "error") {
+          console.error("External API could not analyze this drawing (returned \"error\")");
+          return NextResponse.json(
+            {
+              message: "Analysis failed",
+              error: "The analysis program could not process this drawing. Please draw the spiral again.",
+            },
+            { status: 422 }
+          );
+        }
+
         if (!externalApiData || typeof externalApiData !== "object") {
           throw new Error("Invalid response format from external API");
         }

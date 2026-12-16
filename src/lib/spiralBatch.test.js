@@ -1,6 +1,6 @@
 import { generateSpiral } from "./syntheticSpiral";
-import { applyTremorLevel, presetSettings, settingsToOptions } from "./spiralLab";
-import { COPY_JITTER_CM, batchToCsv, countSpirals, estimateMinutes, expandBatch, jobsFromServerRows, summarizeBatch, toApiSpirals } from "./spiralBatch";
+import { DEFAULT_SETTINGS, applyTremorLevel, describeSpiral, presetSettings, settingsToOptions } from "./spiralLab";
+import { COPY_JITTER_CM, batchToCsv, countSpirals, estimateMinutes, expandBatch, jobsFromServerRows, restoreBatchItems, summarizeBatch, toApiSpirals } from "./spiralBatch";
 
 const items = [
   { id: "a", label: "Steady hand", presetId: "baseline", settings: presetSettings("baseline"), copies: 3 },
@@ -108,5 +108,25 @@ describe("batch API round trip", () => {
     const [tremor, wide] = summarizeBatch(items, jobs);
     expect(tremor.checks.tremorFreq).toMatchObject({ matched: 2, judged: 2 });
     expect(wide).toMatchObject({ done: 0, failed: 1 });
+  });
+});
+
+describe("restoreBatchItems", () => {
+  // As saved before the starting speed and pressure trend settings existed.
+  const { timingBy, startSpeed, pressureRise, pressureWobble, ...oldSettings } = presetSettings("slow-tremor");
+  const old = { id: "a", label: "Slow tremor", presetId: "slow-tremor", settings: oldSettings, copies: 5 };
+
+  it("fills in settings added since the list was saved, so the batch view can show it", () => {
+    const [item] = restoreBatchItems([old]);
+    expect(item.settings).toEqual(presetSettings("slow-tremor"));
+    expect(item.copies).toBe(5);
+    expect(describeSpiral(item.settings)).toContain("5 Hz tremor");
+    expect(() => generateSpiral(settingsToOptions(item.settings))).not.toThrow();
+  });
+
+  it("drops entries that are not batch lines", () => {
+    expect(restoreBatchItems([null, {}, { id: "b", copies: 2 }, { ...old, copies: 0 }])).toEqual([]);
+    expect(restoreBatchItems(undefined)).toEqual([]);
+    expect(restoreBatchItems([{ ...old, settings: DEFAULT_SETTINGS }])).toHaveLength(1);
   });
 });

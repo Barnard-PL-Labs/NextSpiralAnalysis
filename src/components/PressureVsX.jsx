@@ -59,9 +59,6 @@ function dropRepeats(points) {
   points.length = kept;
 }
 
-// Light at the start of the drawing, dark at the end.
-const TIME_COLORS = [[0, '#84b9f3'], [0.5, '#257de0'], [1, '#0e3d7e']];
-
 /* ---------------- processing ---------------- */
 export function processData(data = []) {
   const cleaned = (Array.isArray(data) ? data : [])
@@ -182,29 +179,15 @@ export function PressureVsX({
 
   const traces = [];
 
-  // Samples (downsample for speed)
-  const S = Math.min(samplePoints, D.length);
-  const step = Math.max(1, Math.floor(D.length / S));
-  const ids = [];
-  for (let i = 0; i < D.length; i += step) ids.push(i);
-
-  // Solid dots colored by time, so an overlap no longer looks like more pressure.
-  const t0 = D[0].t;
-  const ms = ids.map(i => D[i].t - t0);
+  // Pressure against X as one thin line, in drawing order, with every point.
   traces.push({
-    x: ids.map(i => D[i].x),
-    y: ids.map(i => D[i].p),
-    customdata: ms,
+    x: D.map(d => d.x),
+    y: D.map(d => d.p),
     type: 'scatter',
-    mode: 'markers',
-    name: 'Samples',
-    marker: {
-      size: 5,
-      color: ms,
-      colorscale: TIME_COLORS,
-      colorbar: { title: { text: 'Time (ms)' }, thickness: 10, len: 0.9 },
-    },
-    hovertemplate: 'X: %{x:.1f} cm<br>Pressure: %{y:.0f}<br>Time: %{customdata:.0f} ms<extra></extra>',
+    mode: 'lines',
+    name: 'Pressure',
+    line: { width: 0.8, color: '#257de0' },
+    hovertemplate: 'X: %{x:.1f} cm<br>Pressure: %{y:.0f}<extra></extra>',
   });
 
   // Optional: quadrant medians (still useful, legend hidden)

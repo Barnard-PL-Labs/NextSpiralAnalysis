@@ -19,13 +19,19 @@ function Badge({ matched, judged }) {
   );
 }
 
-function MeanSd({ s, unit = "" }) {
+function MeanSd({ s, unit = "", trim = false }) {
   if (!s || s.mean == null) return <>—</>;
   return (
     <>
       {fmt(s.mean)}
       {s.sd != null && <span className={styles.sd}> ±{fmt(s.sd)}</span>}
       {unit && ` ${unit}`}
+      {trim && s.trimmed?.mean != null && (
+        <div className={styles.hint} title="Highest and lowest values removed">
+          w/o high/low: {fmt(s.trimmed.mean)}
+          {s.trimmed.sd != null && ` ±${fmt(s.trimmed.sd)}`}
+        </div>
+      )}
     </>
   );
 }
@@ -64,7 +70,7 @@ export default function BatchResults({ summary, title = "Results by type", group
                   {f > 0 && <div className={styles.limitOver}>{f} failed</div>}
                 </td>
                 <td className={styles.keyCell}>
-                  <MeanSd s={spread.DOS} />
+                  <MeanSd s={spread.DOS} trim />
                 </td>
                 <td>
                   <MeanSd s={checks.spacing} unit="cm" /> <Badge {...checks.spacing} />
@@ -96,7 +102,7 @@ export default function BatchResults({ summary, title = "Results by type", group
                 </td>
                 {OTHER_SPREAD.map((k) => (
                   <td key={k}>
-                    <MeanSd s={spread[k]} />
+                    <MeanSd s={spread[k]} trim />
                   </td>
                 ))}
               </tr>
@@ -107,8 +113,8 @@ export default function BatchResults({ summary, title = "Results by type", group
       <p className={styles.footnote}>
         {note ??
           (anyTruth
-            ? "Values are the mean across copies, ± the standard deviation. Badges count how many copies matched what was set (within 10%, ±0.5 loops). A large ± on a metric for the same type means that metric is not stable. The CSV has every value for every spiral."
-            : "Values are the mean across the group, ± the standard deviation. The CSV has every value for every drawing.")}
+            ? "Values are the mean across copies, ± the standard deviation. With 4 or more copies, ‘w/o high/low’ repeats DOS, Tightness and smoothness without the highest and lowest value. Badges count how many copies matched what was set (within 10%, ±0.5 loops). A large ± on a metric for the same type means that metric is not stable. The CSV has every value for every spiral."
+            : "Values are the mean across the group, ± the standard deviation. With 4 or more drawings, ‘w/o high/low’ repeats DOS, Tightness and smoothness without the highest and lowest value. The CSV has every value for every drawing.")}
       </p>
     </section>
   );
