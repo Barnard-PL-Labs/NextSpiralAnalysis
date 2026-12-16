@@ -3,7 +3,7 @@
 // localStorage so it survives a reload. Items: { id, label, presetId, settings, copies }.
 import { useEffect, useRef, useState } from "react";
 import { PRESET_GROUPS, matchesPreset } from "@/lib/spiralLab";
-import { MAX_BATCH, MAX_COPIES, countSpirals } from "@/lib/spiralBatch";
+import { MAX_BATCH, MAX_COPIES, countSpirals, restoreBatchItems } from "@/lib/spiralBatch";
 
 const STORAGE_KEY = "spiralLab.batch.v1";
 
@@ -24,7 +24,7 @@ export function useBatchList() {
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-      if (Array.isArray(saved?.items)) setItems(saved.items);
+      setItems(restoreBatchItems(saved?.items));
       if (typeof saved?.varyCopies === "boolean") setVaryCopies(saved.varyCopies);
     } catch {
       // A corrupt saved list just starts empty.

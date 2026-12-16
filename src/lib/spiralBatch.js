@@ -1,7 +1,8 @@
 // Batches in the spiral lab: "N copies of this type, M of that type", expanded
 // into individual spirals, run through the analysis, and summarised per type.
 import { DEFAULT_SPIRAL, generateSpiral } from "@/lib/syntheticSpiral";
-import { compareToTruth, optionsToSettings, settingsToOptions, toNumber } from "@/lib/spiralLab";
+import { meanSd } from "@/lib/stats";
+import { DEFAULT_SETTINGS, compareToTruth, optionsToSettings, settingsToOptions, toNumber } from "@/lib/spiralLab";
 
 export const MAX_COPIES = 50;
 export const MAX_BATCH = 200;
@@ -24,6 +25,17 @@ export function expandBatch(items, { varyCopies = true } = {}) {
   );
 }
 
+// A batch list read back from the browser may have been saved by an older
+// version of the lab, so its spirals can lack settings added since. Those get
+// their defaults, which is what the spiral had when it was saved. Entries that
+// are not a batch line at all are dropped.
+export function restoreBatchItems(saved) {
+  if (!Array.isArray(saved)) return [];
+  return saved
+    .filter((item) => item?.id && item.settings && typeof item.settings === "object" && item.copies >= 1)
+    .map((item) => ({ ...item, settings: { ...DEFAULT_SETTINGS, ...item.settings } }));
+}
+
 export function countSpirals(items) {
   return items.reduce((n, item) => n + item.copies, 0);
 }
@@ -32,13 +44,7 @@ export function estimateMinutes(count, concurrency = BATCH_CONCURRENCY) {
   return (Math.ceil(count / concurrency) * SECONDS_PER_SPIRAL) / 60;
 }
 
-function stats(values) {
-  const nums = values.filter((v) => v != null && Number.isFinite(v));
-  if (!nums.length) return { n: 0, mean: null, sd: null };
-  const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
-  const sd = nums.length > 1 ? Math.sqrt(nums.reduce((a, b) => a + (b - mean) ** 2, 0) / (nums.length - 1)) : null;
-  return { n: nums.length, mean, sd };
-}
+const stats = meanSd;
 
 // Checks against what was set, as in the single-spiral view.
 const CHECKS = [

@@ -17,6 +17,7 @@ import { PressureVsX } from "@/components/PressureVsX";
 import LineGraph from "@/components/LineGraph";
 import { formatDateTime } from "@/lib/dateTime";
 import { hasRealTremor } from "@/lib/tremor";
+import { meanSd } from "@/lib/stats";
 import { avg, coerceResult, formatNum, pickCOV, pickSecondOSM, pickTightness, pickTremorHz } from "@/lib/resultMetrics";
 
 const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
@@ -147,6 +148,8 @@ function TremorAxesSplit({ drawings, typedResults }) {
 }
 
 /* ── Summary panel ── */
+const toNum = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
 function SummaryPanel({ drawings, typedResults, perStatusCounts }) {
   const total = drawings.length;
 
@@ -165,11 +168,11 @@ function SummaryPanel({ drawings, typedResults, perStatusCounts }) {
     return {
       count: idxs.length,
       completed: arr.length,
-      avgDOS: avg(arr.map((r) => r.DOS ?? null)),
+      dos: meanSd(arr.map((r) => toNum(r.DOS))),
       // Drawings with no tremor (amplitude 0) have no tremor frequency to average.
-      avgTremor: avg(arr.map((r) => (hasRealTremor(r) ? pickTremorHz(r) : null))),
-      avgTightness: avg(arr.map((r) => pickTightness(r))),
-      avgSecondOSm: avg(arr.map((r) => pickSecondOSM(r))),
+      tremor: meanSd(arr.map((r) => (hasRealTremor(r) ? toNum(pickTremorHz(r)) : null))),
+      tightness: meanSd(arr.map((r) => toNum(pickTightness(r)))),
+      secondOSm: meanSd(arr.map((r) => toNum(pickSecondOSM(r)))),
     };
   };
 
@@ -189,10 +192,19 @@ function SummaryPanel({ drawings, typedResults, perStatusCounts }) {
     </div>
   );
 
-  const HandMetric = ({ label, value }) => (
+  // Mean ± SD; with 4 or more values, a second line without the highest and lowest.
+  const HandMetric = ({ label, s, digits }) => (
     <div>
       <div style={{ fontSize: 14, color: "#000", marginBottom: 5 }}>{label}</div>
-      <div style={{ ...mono, fontSize: 20, fontWeight: 500, color: C.ink }}>{value}</div>
+      <div style={{ ...mono, fontSize: 20, fontWeight: 500, color: C.ink }}>
+        {formatNum(s.mean, digits)}
+        {s.mean != null && <span style={{ fontSize: 14, color: C.muted }}> ± {s.sd != null ? formatNum(s.sd, digits) : "—"}</span>}
+      </div>
+      {s.trimmed?.mean != null && (
+        <div style={{ ...mono, fontSize: 12.5, color: C.muted, marginTop: 3 }} title="Highest and lowest values removed">
+          w/o high/low: {formatNum(s.trimmed.mean, digits)} ± {s.trimmed.sd != null ? formatNum(s.trimmed.sd, digits) : "—"}
+        </div>
+      )}
     </div>
   );
 
@@ -236,10 +248,10 @@ function SummaryPanel({ drawings, typedResults, perStatusCounts }) {
           <span style={{ fontSize: 12.5, color: "#000" }}>processed</span>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px 16px" }}>
-          <HandMetric label="Avg DOS" value={formatNum(stats.avgDOS, 4)} />
-          <HandMetric label="Avg Tremor (Hz)" value={formatNum(stats.avgTremor, 2)} />
-          <HandMetric label="Avg Tightness" value={formatNum(stats.avgTightness, 4)} />
-          <HandMetric label="Avg 2nd Order Smoothness" value={formatNum(stats.avgSecondOSm, 4)} />
+          <HandMetric label="Avg DOS" s={stats.dos} digits={4} />
+          <HandMetric label="Avg Tremor (Hz)" s={stats.tremor} digits={2} />
+          <HandMetric label="Avg Tightness" s={stats.tightness} digits={4} />
+          <HandMetric label="Avg 2nd Order Smoothness" s={stats.secondOSm} digits={4} />
         </div>
       </div>
     );
@@ -583,9 +595,15 @@ export default function UnifiedResultPage() {
                             );
                           })}
                         </div>
+                        {drawings[selectedDrawingIndex]?.serial_no != null && (
+                          <div style={{ marginLeft: "auto", marginRight: 24, flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 1 }}>
+                            <span style={{ ...mono, fontSize: 11, letterSpacing: "0.08em", color: "#000", textTransform: "uppercase" }}>Spiral No.</span>
+                            <span style={{ ...manrope, fontSize: 14, fontWeight: 600, color: "#000" }}>C-{drawings[selectedDrawingIndex].serial_no}</span>
+                          </div>
+                        )}
                         {drawings[selectedDrawingIndex]?.created_at && (
-                          <div style={{ marginLeft: "auto", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 1 }}>
-                            <span style={{ ...mono, fontSize: 11, letterSpacing: "0.08em", color: "#000", textTransform: "uppercase" }}>Drawn</span>
+                          <div style={{ marginLeft: drawings[selectedDrawingIndex]?.serial_no != null ? 0 : "auto", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 1 }}>
+                            <span style={{ ...mono, fontSize: 11, letterSpacing: "0.08em", color: "#000", textTransform: "uppercase" }}>Acquired</span>
                             <span style={{ ...manrope, fontSize: 14, fontWeight: 600, color: "#000" }}>{formatDateTime(drawings[selectedDrawingIndex].created_at)}</span>
                           </div>
                         )}
