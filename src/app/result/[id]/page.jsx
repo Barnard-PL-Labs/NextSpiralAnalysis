@@ -17,7 +17,7 @@ import { PressureVsX } from "@/components/PressureVsX";
 import LineGraph from "@/components/LineGraph";
 import { formatDateTime } from "@/lib/dateTime";
 import { hasRealTremor } from "@/lib/tremor";
-import { meanSd } from "@/lib/stats";
+import { formatSig, meanSd } from "@/lib/stats";
 import { avg, coerceResult, formatNum, pickCOV, pickSecondOSM, pickTightness, pickTremorHz } from "@/lib/resultMetrics";
 
 const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
@@ -98,6 +98,8 @@ function buildAxesTraces(anglesDeg, powers, color) {
 
 /* ── Tremor axes split (summary view) ── */
 function TremorAxesSplit({ drawings, typedResults }) {
+  const hasL = drawings.some((d) => d?.hand_side === "L");
+  const hasR = drawings.some((d) => d?.hand_side === "R");
   const L = { angles: [], powers: [] };
   const R = { angles: [], powers: [] };
   drawings.forEach((d, i) => {
@@ -120,7 +122,7 @@ function TremorAxesSplit({ drawings, typedResults }) {
     dragmode: false,
   });
 
-  const PolarCard = ({ title, icon, traces, caption, flip }) => (
+  const PolarCard = ({ title, icon, traces, caption, flip, hasSpirals }) => (
     <div style={{ background: C.paper, border: `1px solid ${C.line}`, borderRadius: 18, padding: 24 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
         <FaHandPaper aria-hidden style={{ width: 16, height: 16, transform: flip ? "scaleX(-1)" : "none" }} />
@@ -134,23 +136,42 @@ function TremorAxesSplit({ drawings, typedResults }) {
           <div style={{ textAlign: "center", fontSize: 12.5, color: "#000", paddingTop: 6 }}>{caption}</div>
         </div>
       ) : (
-        <div style={{ width: "100%", height: 320, display: "flex", alignItems: "center", justifyContent: "center", color: "#000", textAlign: "center", fontFamily: "'IBM Plex Mono', monospace", fontSize: 16, fontWeight: 700 }}>No Tremor</div>
+        <div style={{ width: "100%", height: 320, display: "flex", alignItems: "center", justifyContent: "center", color: "#000", textAlign: "center", fontFamily: "'IBM Plex Mono', monospace", fontSize: 16, fontWeight: 700 }}>{hasSpirals ? "No Tremor" : "No Spirals"}</div>
       )}
     </div>
   );
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 16, marginBottom: 24 }}>
-      <PolarCard title="Tremor Axes — Left" traces={leftTraces} caption="Superimposed primary axes from left-hand spirals" />
-      <PolarCard title="Tremor Axes — Right" traces={rightTraces} caption="Superimposed primary axes from right-hand spirals" flip />
+      <PolarCard title="Tremor Axes — Left" traces={leftTraces} caption="Superimposed primary axes from left-hand spirals" hasSpirals={hasL} />
+      <PolarCard title="Tremor Axes — Right" traces={rightTraces} caption="Superimposed primary axes from right-hand spirals" flip hasSpirals={hasR} />
     </div>
+  );
+}
+
+/* ── Small picture of one drawing, for the summary header ── */
+function SpiralThumb({ points, size = 52 }) {
+  const pts = Array.isArray(points) ? points.filter((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y)) : [];
+  if (pts.length < 2) return <div style={{ width: size, height: size }} />;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const p of pts) { if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x; if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y; }
+  const span = Math.max(maxX - minX, maxY - minY) || 1;
+  const pad = span * 0.06;
+  const step = Math.max(1, Math.floor(pts.length / 400)); // a few hundred points are plenty at this size
+  const d = pts.filter((_, i) => i % step === 0 || i === pts.length - 1).map((p) => `${(p.x - minX + pad).toFixed(1)},${(p.y - minY + pad).toFixed(1)}`).join(" ");
+  const box = span + 2 * pad;
+  const ox = (box - (maxX - minX + 2 * pad)) / 2, oy = (box - (maxY - minY + 2 * pad)) / 2;
+  return (
+    <svg viewBox={`${-ox} ${-oy} ${box} ${box}`} width={size} height={size} aria-hidden>
+      <polyline points={d} fill="none" stroke="#A9CDEF" strokeWidth={box / 70} strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
   );
 }
 
 /* ── Summary panel ── */
 const toNum = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
-function SummaryPanel({ drawings, typedResults, perStatusCounts }) {
+function SummaryPanel({ drawings, typedResults, results, perStatusCounts, onOpenDrawing }) {
   const total = drawings.length;
 
   const groups = useMemo(() => {
@@ -192,21 +213,31 @@ function SummaryPanel({ drawings, typedResults, perStatusCounts }) {
     </div>
   );
 
-  // Mean ± SD; with 4 or more values, a second line without the highest and lowest.
-  const HandMetric = ({ label, s, digits }) => (
-    <div>
-      <div style={{ fontSize: 14, color: "#000", marginBottom: 5 }}>{label}</div>
-      <div style={{ ...mono, fontSize: 20, fontWeight: 500, color: C.ink }}>
-        {formatNum(s.mean, digits)}
-        {s.mean != null && <span style={{ fontSize: 14, color: C.muted }}> ± {s.sd != null ? formatNum(s.sd, digits) : "—"}</span>}
-      </div>
-      {s.trimmed?.mean != null && (
-        <div style={{ ...mono, fontSize: 12.5, color: C.muted, marginTop: 3 }} title="Highest and lowest values removed">
-          w/o high/low: {formatNum(s.trimmed.mean, digits)} ± {s.trimmed.sd != null ? formatNum(s.trimmed.sd, digits) : "—"}
+  // With 4 or more values, the main number leaves out the highest and lowest
+  // value (Dr. Pullman: it makes the most biological sense), and the line below
+  // uses all the data. With fewer, one line with all the spirals.
+  // One spiral has no SD, so it shows only the value.
+  const meanSdText = (m) => (m?.mean == null ? null : m.sd != null ? `${formatSig(m.mean)} ± ${formatSig(m.sd)}` : formatSig(m.mean));
+  const HandMetric = ({ label, s }) => {
+    const main = s.trimmed?.mean != null ? s.trimmed : s;
+    const mainLabel = s.trimmed?.mean != null ? "Excluding high/low outliers" : s.n === 1 ? "1 spiral" : s.n ? `All ${s.n} spirals` : null;
+    return (
+      <div>
+        <div style={{ fontSize: 14, color: "#000", marginBottom: 2 }}>{label}</div>
+        {mainLabel && <div style={{ fontSize: 11.5, color: C.ink, marginBottom: 2 }}>{mainLabel}</div>}
+        <div style={{ ...mono, fontSize: 20, fontWeight: 500, color: C.ink }}>
+          {main.mean == null ? "N/A" : formatSig(main.mean)}
+          {main.mean != null && main.sd != null && <span style={{ fontSize: 14 }}> ± {formatSig(main.sd)}</span>}
         </div>
-      )}
-    </div>
-  );
+        {s.trimmed?.mean != null && (
+          <div style={{ marginTop: 5, color: C.ink }}>
+            <div style={{ fontSize: 11.5 }}>Including high/low outliers</div>
+            <div style={{ ...mono, fontSize: 13 }}>{meanSdText(s)}</div>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const HandPanel = ({ side, stats, isActive }) => {
     const dotColor = isActive ? C.teal : C.line;
@@ -248,10 +279,10 @@ function SummaryPanel({ drawings, typedResults, perStatusCounts }) {
           <span style={{ fontSize: 12.5, color: "#000" }}>processed</span>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px 16px" }}>
-          <HandMetric label="Avg DOS" s={stats.dos} digits={4} />
-          <HandMetric label="Avg Tremor (Hz)" s={stats.tremor} digits={2} />
-          <HandMetric label="Avg Tightness" s={stats.tightness} digits={4} />
-          <HandMetric label="Avg 2nd Order Smoothness" s={stats.secondOSm} digits={4} />
+          <HandMetric label="Avg DOS" s={stats.dos} />
+          <HandMetric label="Avg Tremor (Hz)" s={stats.tremor} />
+          <HandMetric label="Avg Tightness" s={stats.tightness} />
+          <HandMetric label="Avg 2nd Order Smoothness" s={stats.secondOSm} />
         </div>
       </div>
     );
@@ -277,11 +308,39 @@ function SummaryPanel({ drawings, typedResults, perStatusCounts }) {
             <StatDivider />
             <HeroStat label="COMPLETED" value={`${perStatusCounts.completed}/${drawings.length}`} valueColor="#91C8E0" />
             <StatDivider />
-            <HeroStat label="TIMEOUTS" value={perStatusCounts.timeout} valueColor="#8A9EBA" />
-            <StatDivider />
-            <HeroStat label="FAILURES" value={perStatusCounts.failed} valueColor="#8A9EBA" />
-            <StatDivider />
-            <HeroStat label="AVG DOS OVERALL" value={formatNum(overallAvg, 2)} />
+            <HeroStat label="AVG DOS OVERALL" value={overallAvg == null ? "N/A" : formatSig(overallAvg)} />
+          </div>
+          {/* Small pictures of the drawings, one row per hand (replaced Timeouts and Failures) */}
+          <div style={{ display: "grid", gap: 10, marginTop: 22 }}>
+            {[["L", groups.L], ["R", groups.R], ["?", groups.U]].filter(([side, idxs]) => side !== "?" || idxs.length).map(([side, idxs]) => (
+              <div key={side} style={{ display: "grid", gridTemplateColumns: "30px minmax(0, 1fr)", gap: 10, alignItems: "start" }}>
+                <div style={{ ...mono, fontSize: 12, color: "#DCE6F2", background: "rgba(255,255,255,0.08)", borderRadius: 6, textAlign: "center", padding: "4px 0", marginTop: 18 }}>{side}</div>
+                {idxs.length === 0 ? (
+                  <div style={{ ...mono, fontSize: 12, color: "#8A9EBA", marginTop: 22 }}>No spirals</div>
+                ) : (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                    {idxs.map((i) => {
+                      const d = drawings[i];
+                      const st = results?.find((r) => r.drawing_id === d.id)?.status;
+                      const bad = st === "failed" || st === "timeout";
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => onOpenDrawing?.(i)}
+                          title={`Open #${i + 1} in Charts`}
+                          style={{ width: 66, padding: "5px 3px 4px", background: "rgba(255,255,255,0.06)", border: `1px solid ${bad ? "#E24B4A" : "rgba(255,255,255,0.1)"}`, borderRadius: 8, cursor: "pointer", display: "grid", justifyItems: "center", gap: 2 }}
+                        >
+                          <SpiralThumb points={d.drawing_data} />
+                          <span style={{ ...mono, fontSize: 11, color: "#DCE6F2" }}>{d.serial_no != null ? `C-${d.serial_no}` : `#${i + 1}`}</span>
+                          {bad && <span style={{ ...mono, fontSize: 10.5, color: "#F09595" }}>{st === "timeout" ? "Timeout" : "Failed"}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         </div>
 
@@ -558,7 +617,7 @@ export default function UnifiedResultPage() {
 
           {/* Summary view */}
           {activeTab === "summary" && (
-            <SummaryPanel drawings={drawings} typedResults={typedResultsByIndex} perStatusCounts={perStatusCounts} />
+            <SummaryPanel drawings={drawings} typedResults={typedResultsByIndex} results={results} perStatusCounts={perStatusCounts} onOpenDrawing={(i) => { setSelectedDrawingIndex(i); updateCharts(i, drawings, results); setActiveTab("charts"); }} />
           )}
 
           {/* Charts view */}
@@ -571,7 +630,7 @@ export default function UnifiedResultPage() {
                 const PendingValue = () => (
                   <span style={{ fontSize: 18 }}>Analyzing<AnimatedEllipsis /></span>
                 );
-                const getDVal = (pick, d = 4) => isReady ? formatNum(pick(curTyped), d) : (curRaw?.error ? "Failed" : curRaw?.status === "timeout" ? "Timeout" : <PendingValue />);
+                const getDVal = (pick) => isReady ? formatSig(toNum(pick(curTyped))) : (curRaw?.error ? "Failed" : curRaw?.status === "timeout" ? "Timeout" : <PendingValue />);
                 const valColor = !curRaw ? "#92400e" : curRaw.error || curRaw.status === "timeout" ? "#991b1b" : curRaw.status ? "#92400e" : C.ink;
 
                 return (

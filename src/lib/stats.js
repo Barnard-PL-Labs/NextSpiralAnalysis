@@ -19,3 +19,16 @@ export function meanSd(values) {
   const sorted = nums.slice().sort((a, b) => a - b);
   return { ...all, trimmed: meanSdOf(sorted.slice(1, -1)) };
 }
+
+// Rounds to a number of significant digits for display, e.g. 0.46667 -> "0.467",
+// 7.2381 -> "7.24", -3.0072 -> "-3.01". Dr. Pullman asked for three.
+export function formatSig(n, sig = 3) {
+  if (n === Infinity) return "∞";
+  if (n == null || !Number.isFinite(n)) return "N/A";
+  if (n === 0) return "0";
+  const r = Number(n.toPrecision(sig));
+  const a = Math.abs(r);
+  if (a >= 1e6 || a < 0.001) return r.toExponential(sig - 1);
+  const decimals = Math.max(0, sig - 1 - Math.floor(Math.log10(a)));
+  return r.toFixed(decimals);
+}

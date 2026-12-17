@@ -6,6 +6,7 @@
 import styles from "@/styles/SpiralLab.module.css";
 import { fmt } from "@/components/spiralLab/AnalysisCard";
 import { SPREAD_METRICS } from "@/lib/spiralBatch";
+import { formatSig } from "@/lib/stats";
 
 const OTHER_SPREAD = SPREAD_METRICS.filter((k) => k !== "DOS");
 
@@ -19,17 +20,23 @@ function Badge({ matched, judged }) {
   );
 }
 
+// With `trim` and 4 or more values, the main number leaves out the highest and
+// lowest value and the line below uses all of them (Dr. Pullman's order).
+const sig = (n) => (n == null ? "—" : formatSig(n));
 function MeanSd({ s, unit = "", trim = false }) {
   if (!s || s.mean == null) return <>—</>;
+  const trimmed = trim && s.trimmed?.mean != null;
+  const main = trimmed ? s.trimmed : s;
   return (
     <>
-      {fmt(s.mean)}
-      {s.sd != null && <span className={styles.sd}> ±{fmt(s.sd)}</span>}
+      {trimmed && <div className={styles.metricTag}>Excl. high/low</div>}
+      {sig(main.mean)}
+      {main.sd != null && <span className={styles.sd}> ±{sig(main.sd)}</span>}
       {unit && ` ${unit}`}
-      {trim && s.trimmed?.mean != null && (
-        <div className={styles.hint} title="Highest and lowest values removed">
-          w/o high/low: {fmt(s.trimmed.mean)}
-          {s.trimmed.sd != null && ` ±${fmt(s.trimmed.sd)}`}
+      {trimmed && (
+        <div className={styles.metricAll}>
+          <span className={styles.metricTag}>Incl. high/low</span> {sig(s.mean)}
+          {s.sd != null && ` ±${sig(s.sd)}`}
         </div>
       )}
     </>
@@ -113,8 +120,8 @@ export default function BatchResults({ summary, title = "Results by type", group
       <p className={styles.footnote}>
         {note ??
           (anyTruth
-            ? "Values are the mean across copies, ± the standard deviation. With 4 or more copies, ‘w/o high/low’ repeats DOS, Tightness and smoothness without the highest and lowest value. Badges count how many copies matched what was set (within 10%, ±0.5 loops). A large ± on a metric for the same type means that metric is not stable. The CSV has every value for every spiral."
-            : "Values are the mean across the group, ± the standard deviation. With 4 or more drawings, ‘w/o high/low’ repeats DOS, Tightness and smoothness without the highest and lowest value. The CSV has every value for every drawing.")}
+            ? "Values are the mean across copies, ± the standard deviation. With 4 or more copies, DOS, Tightness and smoothness show first the mean without the highest and lowest value (‘Excl. high/low’), then the mean of all copies (‘Incl. high/low’). Values show three significant digits. Badges count how many copies matched what was set (within 10%, ±0.5 loops). A large ± on a metric for the same type means that metric is not stable. The CSV has every value for every spiral."
+            : "Values are the mean across the group, ± the standard deviation. With 4 or more drawings, DOS, Tightness and smoothness show first the mean without the highest and lowest value (‘Excl. high/low’), then the mean of all drawings (‘Incl. high/low’). Values show three significant digits. The CSV has every value for every drawing.")}
       </p>
     </section>
   );

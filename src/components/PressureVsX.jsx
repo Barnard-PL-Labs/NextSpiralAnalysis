@@ -186,7 +186,7 @@ export function PressureVsX({
     type: 'scatter',
     mode: 'lines',
     name: 'Pressure',
-    line: { width: 0.8, color: '#257de0' },
+    line: { width: 2, color: '#257de0' },
     hovertemplate: 'X: %{x:.1f} cm<br>Pressure: %{y:.0f}<extra></extra>',
   });
 

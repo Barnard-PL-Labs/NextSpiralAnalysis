@@ -336,8 +336,22 @@ export default function MachinePage() {
       setSavedDrawings((prev) => prev.map(d => d.localId === localId ? { ...d, drawingId } : d));
       setIsSaving(false);
 
-      const result = await backgroundAnalysis(drawingPoints);
-      if (result === null || result === "error") throw new Error("Analysis failed to produce valid results");
+      let result;
+      try {
+        result = await backgroundAnalysis(drawingPoints);
+        if (result === null || result === "error") throw new Error("Analysis failed to produce valid results");
+      } catch (analysisError) {
+        // Save a "failed" result, so the results page shows "Failed" for this
+        // drawing instead of waiting for it forever.
+        if (!removedLocalIds.current.has(localId)) {
+          try {
+            await saveSingleAnalysisResult(drawingId, { status: "failed", error: analysisError?.message || "Analysis failed" }, sessionId);
+          } catch (saveError) {
+            console.error("Could not save the failed result:", saveError?.message || saveError);
+          }
+        }
+        throw analysisError;
+      }
 
       // Skip save if user removed this drawing during the analysis
       if (removedLocalIds.current.has(localId)) return;
@@ -492,7 +506,7 @@ export default function MachinePage() {
     const { userId, isAnon } = await ensureWriteIdentity();
     const email = isAnon ? "anonymous@example.com" : user.email || "anonymous@example.com";
     const username = isAnon ? `anonymous_${sessionId.slice(-8)}` : email.split("@")[0];
-    const status = analysisResult.status === "timeout" ? "timeout" : "completed";
+    const status = analysisResult.status === "timeout" ? "timeout" : analysisResult.status === "failed" ? "failed" : "completed";
 
     const { error } = await withTimeout(
       supabase.from("api_results").insert({

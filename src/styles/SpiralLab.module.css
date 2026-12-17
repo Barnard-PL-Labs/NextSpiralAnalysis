@@ -694,8 +694,16 @@
 }
 
 .sd {
-  color: var(--muted);
   font-size: 11px;
+}
+
+.metricTag {
+  font-size: 10.5px;
+}
+
+.metricAll {
+  font-size: 11px;
+  margin-top: 3px;
 }
 
 .progressWrap {
