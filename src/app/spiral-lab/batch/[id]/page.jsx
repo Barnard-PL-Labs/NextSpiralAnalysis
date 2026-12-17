@@ -16,6 +16,7 @@ import BatchResults from "@/components/spiralLab/BatchResults";
 import BatchDrawingCharts, { C, manrope, mono, resultCard } from "@/components/spiralLab/BatchDrawingCharts";
 import { jobsFromServerRows, summarizeBatch } from "@/lib/spiralBatch";
 import { formatDateTime } from "@/lib/dateTime";
+import { formatSig } from "@/lib/stats";
 
 async function authHeaders() {
   const { data } = await supabase.auth.getSession();
@@ -172,7 +173,7 @@ export default function BatchReportPage() {
               )}
               {avgDos != null && (
                 <p style={{ fontSize: 13.5, color: C.muted, margin: "0 0 18px" }}>
-                  Average DOS Score: <strong style={{ color: C.accent, fontWeight: 600 }}>{avgDos.toFixed(2)}</strong>
+                  Average DOS Score: <strong style={{ color: C.accent, fontWeight: 600 }}>{formatSig(avgDos)}</strong>
                 </p>
               )}
             </div>
@@ -197,7 +198,7 @@ export default function BatchReportPage() {
                 <Stat label="COMPLETED" value={`${done.length}/${items.length}`} color="#91C8E0" />
                 <Stat label="FAILURES" value={failedCount} color="#8A9EBA" />
                 <Stat label="TYPES" value={groups.length} color="#8A9EBA" />
-                <Stat label="AVG DOS OVERALL" value={avgDos != null ? avgDos.toFixed(2) : "N/A"} />
+                <Stat label="AVG DOS OVERALL" value={avgDos != null ? formatSig(avgDos) : "N/A"} />
               </div>
             </div>
             <div className={labStyles.labVars}>

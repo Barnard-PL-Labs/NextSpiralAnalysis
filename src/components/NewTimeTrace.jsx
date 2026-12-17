@@ -60,7 +60,7 @@ const SpiralPlot = ({ data, devicePpi = DEFAULT_CSS_PPI }) => {
       type: 'scatter3d',
       mode: 'lines',
       line: {
-        width: 2,
+        width: 4, // 3D lines draw thinner than 2D ones; 4 matches the 2D graphs
         color: '#1f77b4',
       },
       hovertemplate: 'x: %{x:.1f} cm<br>y: %{y:.1f} cm<br>z: %{z:.1f} s<extra></extra>',

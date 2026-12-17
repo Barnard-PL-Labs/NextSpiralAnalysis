@@ -43,7 +43,7 @@ const PTChart = ({ data }) => {
             labelFormatter={(label) => `Time: ${label.toFixed(0)}ms`}
             formatter={(value) => [value.toFixed(0), 'Pressure']} 
           />
-          <Line type="monotone" dataKey="p" stroke="#8884d8" dot={false} />
+          <Line type="monotone" dataKey="p" stroke="#8884d8" strokeWidth={2} dot={false} />
         </LineChart>
       </ResponsiveContainer>
     </div>

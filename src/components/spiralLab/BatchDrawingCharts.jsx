@@ -16,6 +16,7 @@ import { DEFAULT_SPIRAL, generateSpiral, sanitizeSpiralOptions } from "@/lib/syn
 import { optionsToSettings } from "@/lib/spiralLab";
 import { coerceResult, formatNum, pickCOV, pickSecondOSM, pickTightness } from "@/lib/resultMetrics";
 import { formatDateTime } from "@/lib/dateTime";
+import { formatSig } from "@/lib/stats";
 
 // The Analysis Results page's palette and type.
 export const C = { paper: "#FFFFFF", ink: "#1A1E35", muted: "#8B93A8", line: "#CBD3E8", accent: "#4B5BE0" };
@@ -130,7 +131,7 @@ export default function BatchDrawingCharts({ item, loadUpload }) {
   if (!item) return null;
   const done = item.status === "done" && typed;
   const failed = item.status === "failed" || item.status === "skipped";
-  const value = (pick) => (done ? formatNum(pick(typed), 4) : failed ? "Failed" : "Analyzing…");
+  const value = (pick) => (done ? formatSig(Number.isFinite(pick(typed)) ? pick(typed) : null) : failed ? "Failed" : "Analyzing…");
   const points = drawing.points;
 
   return (
